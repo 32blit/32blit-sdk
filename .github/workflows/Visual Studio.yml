@@ -18,11 +18,13 @@ jobs:
         repository: 32blit/32blit-examples
         path: examples
 
-    - name: Install deps
+    - name: Install SDL
+      shell: cmd
+      run: .\ci\install_sdl_vs.bat
+
+    - name: Install tools
       shell: bash
-      run: |
-        ci/install_sdl_vs.sh
-        python -m pip install 32blit
+      run: python -m pip install 32blit
 
     - name: Add msbuild to PATH
       uses: microsoft/setup-msbuild@v2
