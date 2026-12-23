@@ -1,6 +1,10 @@
 
 #include "powman.h"
 
+#define TUFTY2350_RTC_I2C_INSTANCE() (__CONCAT(i2c,TUFTY2350_RTC_I2C))
+
+#define TUFTY2350_SWITCH_MASK   ((1 << TUFTY2350_SW_A_PIN) | (1 << TUFTY2350_SW_B_PIN) | (1 << TUFTY2350_SW_C_PIN) | (1 << TUFTY2350_SW_UP_PIN) | (1 << TUFTY2350_SW_DOWN_PIN))
+
 static powman_power_state off_state;
 static powman_power_state on_state;
 
@@ -16,45 +20,45 @@ static powman_power_state on_state;
 #define LED_ON_DELAY (LED_ON_DELAY_MS / LED_DELAY_MS) // Convert the above delay in terms of steps
 
 // This is effectively the sequence order for the swooshy LED effect
-const uint led_gpios[4] = {BW_LED_1, BW_LED_2, BW_LED_3, BW_LED_0};
-//const uint led_gpios_poweron[4] = {BW_LED_0, BW_LED_2, BW_LED_3, BW_LED_1};
+const uint led_gpios[4] = {TUFTY2350_LED_1_PIN, TUFTY2350_LED_2_PIN, TUFTY2350_LED_3_PIN, TUFTY2350_LED_0_PIN};
+//const uint led_gpios_poweron[4] = {TUFTY2350_LED_0_PIN, TUFTY2350_LED_2_PIN, TUFTY2350_LED_3_PIN, TUFTY2350_LED_1_PIN};
 
 //#define DEBUG
 
 static void i2c_enable(void) {
-    gpio_init(BW_SW_POWER_EN);
-    gpio_set_dir(BW_SW_POWER_EN, GPIO_OUT);
-    gpio_put(BW_SW_POWER_EN, 1);
+    gpio_init(TUFTY2350_SW_POWER_EN_PIN);
+    gpio_set_dir(TUFTY2350_SW_POWER_EN_PIN, GPIO_OUT);
+    gpio_put(TUFTY2350_SW_POWER_EN_PIN, 1);
 
     sleep_ms(500);
 
-    i2c_init(BW_RTC_I2C, 400 * 1000);
-    gpio_set_function(BW_RTC_I2C_SDA, GPIO_FUNC_I2C);
-    gpio_set_function(BW_RTC_I2C_SCL, GPIO_FUNC_I2C);
+    i2c_init(TUFTY2350_RTC_I2C_INSTANCE(), 400 * 1000);
+    gpio_set_function(TUFTY2350_RTC_I2C_SDA_PIN, GPIO_FUNC_I2C);
+    gpio_set_function(TUFTY2350_RTC_I2C_SCL_PIN, GPIO_FUNC_I2C);
 }
 
 static void i2c_disable(void) {
-    gpio_init(BW_SW_POWER_EN);
-    gpio_init(BW_RTC_I2C_SDA);
-    gpio_init(BW_RTC_I2C_SCL);
+    gpio_init(TUFTY2350_SW_POWER_EN_PIN);
+    gpio_init(TUFTY2350_RTC_I2C_SDA_PIN);
+    gpio_init(TUFTY2350_RTC_I2C_SCL_PIN);
 }
 
 static inline uint8_t pcf85063_get_timer_flag() {
     uint8_t buf = 0x01;
-    i2c_write_blocking(BW_RTC_I2C, BW_RTC_ADDR, &buf, 1, false);
-    i2c_read_blocking(BW_RTC_I2C, BW_RTC_ADDR, (uint8_t *)&buf, 1, false);
+    i2c_write_blocking(TUFTY2350_RTC_I2C_INSTANCE(), TUFTY2350_RTC_I2C_ADDR, &buf, 1, false);
+    i2c_read_blocking(TUFTY2350_RTC_I2C_INSTANCE(), TUFTY2350_RTC_I2C_ADDR, (uint8_t *)&buf, 1, false);
     return (buf & 0x08) == 0x08;
 }
 
 static inline void pcf85063_clear_timer_flag() {
     uint8_t buf[2] = {0x01, 0b00000000}; // Control_2
-    i2c_write_blocking(BW_RTC_I2C, BW_RTC_ADDR, buf, 2, false);
+    i2c_write_blocking(TUFTY2350_RTC_I2C_INSTANCE(), TUFTY2350_RTC_I2C_ADDR, buf, 2, false);
 }
 
 static inline void pcf85063_disable_interrupt() {
     // Disable RTC timer interrupt
     uint8_t data3[2] = {0x11, 0b00000000};
-    i2c_write_blocking(BW_RTC_I2C, 0x51, data3, 2, false);
+    i2c_write_blocking(TUFTY2350_RTC_I2C_INSTANCE(), 0x51, data3, 2, false);
 }
 
 static void powman_init() {
@@ -83,18 +87,18 @@ static void powman_init() {
             case 8:
                 gpio_set_pulls(i, true, false);
                 break;
-            case BW_RESET_SW:
-            case BW_SWITCH_HOME:
+            case TUFTY2350_RESET_SW_PIN:
+            case TUFTY2350_SW_HOME_PIN:
             case 40:
-            case BW_SW_POWER_EN:
+            case TUFTY2350_SW_POWER_EN_PIN:
             case 42: // Floating
                 gpio_disable_pulls(i);
                 break;
-            case BW_SWITCH_A:
-            case BW_SWITCH_B:
-            case BW_SWITCH_C:
-            case BW_SWITCH_UP:
-            case BW_SWITCH_DOWN: // Don't mess with the button pulls, must be pulled up
+            case TUFTY2350_SW_A_PIN:
+            case TUFTY2350_SW_B_PIN:
+            case TUFTY2350_SW_C_PIN:
+            case TUFTY2350_SW_UP_PIN:
+            case TUFTY2350_SW_DOWN_PIN: // Don't mess with the button pulls, must be pulled up
                 break;
             default: // Pull down
                 gpio_set_pulls(i, false, true);
@@ -198,57 +202,57 @@ static int powman_setup_gpio_wakeup(int hw_wakeup, int gpio, bool edge, bool hig
 
 static inline void setup_gpio(bool buttons_only) {
     // Init all button GPIOs
-    gpio_init_mask(BW_SWITCH_MASK);
-    gpio_set_dir_in_masked(BW_SWITCH_MASK);
-    gpio_set_pulls(BW_SWITCH_A, true, false);
-    gpio_set_pulls(BW_SWITCH_B, true, false);
-    gpio_set_pulls(BW_SWITCH_C, true, false);
-    gpio_set_pulls(BW_SWITCH_UP, true, false);
-    gpio_set_pulls(BW_SWITCH_DOWN, true, false);
+    gpio_init_mask(TUFTY2350_SWITCH_MASK);
+    gpio_set_dir_in_masked(TUFTY2350_SWITCH_MASK);
+    gpio_set_pulls(TUFTY2350_SW_A_PIN, true, false);
+    gpio_set_pulls(TUFTY2350_SW_B_PIN, true, false);
+    gpio_set_pulls(TUFTY2350_SW_C_PIN, true, false);
+    gpio_set_pulls(TUFTY2350_SW_UP_PIN, true, false);
+    gpio_set_pulls(TUFTY2350_SW_DOWN_PIN, true, false);
 
     if(buttons_only) {
         return;
     }
 
     // Init the home button
-    gpio_init(BW_SWITCH_HOME);
-    gpio_set_dir(BW_SWITCH_HOME, GPIO_IN);
-    gpio_set_pulls(BW_SWITCH_HOME, true, false);
+    gpio_init(TUFTY2350_SW_HOME_PIN);
+    gpio_set_dir(TUFTY2350_SW_HOME_PIN, GPIO_IN);
+    gpio_set_pulls(TUFTY2350_SW_HOME_PIN, true, false);
 
     // Init the button interrupt
-    gpio_init(BW_SWITCH_INT);
-    gpio_set_dir(BW_SWITCH_INT, GPIO_IN);
-    gpio_set_pulls(BW_SWITCH_INT, true, false);
+    gpio_init(TUFTY2350_SW_INT_PIN);
+    gpio_set_dir(TUFTY2350_SW_INT_PIN, GPIO_IN);
+    gpio_set_pulls(TUFTY2350_SW_INT_PIN, true, false);
 
     // Init the RTC interrupt
-    gpio_init(BW_RTC_ALARM);
-    gpio_set_dir(BW_RTC_ALARM, GPIO_IN);
-    gpio_set_pulls(BW_RTC_ALARM, true, false);
+    gpio_init(TUFTY2350_RTC_ALARM_PIN);
+    gpio_set_dir(TUFTY2350_RTC_ALARM_PIN, GPIO_IN);
+    gpio_set_pulls(TUFTY2350_RTC_ALARM_PIN, true, false);
 
     // Init the VBUS detect
-    gpio_init(BW_VBUS_DETECT);
-    gpio_set_dir(BW_VBUS_DETECT, GPIO_IN);
-    gpio_set_pulls(BW_VBUS_DETECT, false, false);
+    gpio_init(TUFTY2350_VBUS_DETECT_PIN);
+    gpio_set_dir(TUFTY2350_VBUS_DETECT_PIN, GPIO_IN);
+    gpio_set_pulls(TUFTY2350_VBUS_DETECT_PIN, false, false);
 
     // Moved to RM2
     // Init the charge status detect
-    // gpio_init(BW_CHARGE_STAT);
-    // gpio_set_dir(BW_CHARGE_STAT, GPIO_IN);
-    // gpio_set_pulls(BW_CHARGE_STAT, true, false);
+    // gpio_init(TUFTY2350_CHARGE_STAT);
+    // gpio_set_dir(TUFTY2350_CHARGE_STAT, GPIO_IN);
+    // gpio_set_pulls(TUFTY2350_CHARGE_STAT, true, false);
 
     // Set up LEDs
     gpio_init_mask(0b1111);
     gpio_set_dir_out_masked(0b1111);
 
     // Set up long press detect
-    gpio_init(BW_RESET_SW);
-    gpio_set_dir(BW_RESET_SW, GPIO_IN);
-    gpio_pull_up(BW_RESET_SW);
+    gpio_init(TUFTY2350_RESET_SW_PIN);
+    gpio_set_dir(TUFTY2350_RESET_SW_PIN, GPIO_IN);
+    gpio_pull_up(TUFTY2350_RESET_SW_PIN);
 
     // Enable I2C power
-    gpio_init(BW_SW_POWER_EN);
-    gpio_set_dir(BW_SW_POWER_EN, GPIO_OUT);
-    gpio_put(BW_SW_POWER_EN, 1);
+    gpio_init(TUFTY2350_SW_POWER_EN_PIN);
+    gpio_set_dir(TUFTY2350_SW_POWER_EN_PIN, GPIO_OUT);
+    gpio_put(TUFTY2350_SW_POWER_EN_PIN, 1);
 }
 
 // disable RTC interrupt
@@ -273,10 +277,10 @@ static void long_press_sleep() {
     setup_gpio(true);
 
     int err;
-    //(void)powman_setup_gpio_wakeup(POWMAN_WAKE_PWRUP0_CH, BW_VBUS_DETECT, true, true, 1000);
-    err = powman_setup_gpio_wakeup(POWMAN_WAKE_PWRUP1_CH, BW_RTC_ALARM, true, false, 1000);
-    //err = powman_setup_gpio_wakeup(POWMAN_WAKE_PWRUP2_CH, BW_RESET_SW, true, true, 1000);
-    err = powman_setup_gpio_wakeup(POWMAN_WAKE_PWRUP3_CH, BW_SWITCH_INT, true, false, 1000);
+    //(void)powman_setup_gpio_wakeup(POWMAN_WAKE_PWRUP0_CH, TUFTY2350_VBUS_DETECT_PIN, true, true, 1000);
+    err = powman_setup_gpio_wakeup(POWMAN_WAKE_PWRUP1_CH, TUFTY2350_RTC_ALARM_PIN, true, false, 1000);
+    //err = powman_setup_gpio_wakeup(POWMAN_WAKE_PWRUP2_CH, TUFTY2350_RESET_SW_PIN, true, true, 1000);
+    err = powman_setup_gpio_wakeup(POWMAN_WAKE_PWRUP3_CH, TUFTY2350_SW_INT_PIN, true, false, 1000);
     (void)err;
 
     i2c_disable();
@@ -296,7 +300,7 @@ static void handle_long_press() {
     int br = 0;
     while (true) {
         // If reset is released (high), cut the long press short
-        if(gpio_get(BW_RESET_SW)) {
+        if(gpio_get(TUFTY2350_RESET_SW_PIN)) {
             break;
         }
         int cbr = br < LED_ON_DELAY ? 0 : br - LED_ON_DELAY;
@@ -311,7 +315,7 @@ static void handle_long_press() {
         }
         // If the LEDs have completed their fade to black
         if(cbr > 0 && level == 0) {
-            if(!gpio_get(BW_SWITCH_UP) && !gpio_get(BW_SWITCH_DOWN)) {
+            if(!gpio_get(TUFTY2350_SW_UP_PIN) && !gpio_get(TUFTY2350_SW_DOWN_PIN)) {
                 shipping_mode();
             } else {
                 long_press_sleep();
@@ -340,7 +344,7 @@ static void __attribute__((constructor)) powman_startup(void) {
     };
 
     // If reset is held (low), it could be a long press
-    if(gpio_get(BW_RESET_SW) == 0) {
+    if(gpio_get(TUFTY2350_RESET_SW_PIN) == 0) {
         handle_long_press();
     }
 
